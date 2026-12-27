@@ -16,7 +16,7 @@ export function project(snapshot, id, limit) {
   assert.ok(BigInt(price.amount) > 0n);
   assert.ok(typeof limit === 'bigint' && limit >= 0n);
   const seen = new Set();
-  let funded = 0n, delivered = 0n, used = 0n;
+  let reserved = 0n, settled = 0n, funded = 0n, delivered = 0n, used = 0n;
   for (const o of snapshot.orders.filter(x => x.offerId === id)) {
     assert.ok(o.id && !seen.has(o.id));
     seen.add(o.id);
@@ -29,6 +29,8 @@ export function project(snapshot, id, limit) {
       continue;
     }
     used += q;
+    if (o.status === 'reserved') reserved += q;
+    if (o.status === 'settled') settled += q;
     assert.ok(['reserved','funded','delivered','settled'].includes(o.status));
     if (o.status === 'reserved') assert.ok(!o.funding);
     else assert.deepEqual(o.funding.amount, o.total);
@@ -42,7 +44,7 @@ export function project(snapshot, id, limit) {
   assert.ok(Number.isSafeInteger(offer.remaining) && offer.remaining >= 0);
   assert.ok(Number.isSafeInteger(offer.capacity));
   assert.equal(BigInt(offer.remaining) + used, BigInt(offer.capacity));
-  return {free:BigInt(offer.remaining),funded,delivered,price:BigInt(price.amount),limit};
+  return {free:BigInt(offer.remaining),reserved,settled,funded,delivered,price:BigInt(price.amount),limit};
 }
 
 export function available(snapshot,id,limit) {
@@ -71,10 +73,24 @@ export function simulate(snapshot,id,limit,attempts) {
   return {replies,room:BigInt(room)};
 }
 
-function invoke(fields) {
+function invoke(fields, args=[]) {
   const input = JSON.stringify(fields, (_,x) => typeof x === 'bigint' ? JSON.rawJSON(x.toString()) : x);
-  const p = spawnSync('lean',['--run','Main.lean'],{
+  const p = spawnSync('lean',['--run','Main.lean',...args],{
     cwd:fileURLToPath(new URL('.',import.meta.url)), input:input+'\n',encoding:'utf8'});
   assert.equal(p.status,0,p.stderr || p.stdout);
   return p.stdout.trim();
+}
+
+// Project a proposed sequence of fungible unit transfers onto a committed snapshot.
+export function lifecycle(snapshot,id,events) {
+  assert.ok(Array.isArray(events));
+  for (const event of events) {
+    assert.ok(Array.isArray(event) && event.length === 2);
+    assert.ok(['reserve','cancel','fund','deliver','settle'].includes(event[0]));
+    assert.ok(typeof event[1] === 'bigint' && event[1] >= 0n);
+  }
+  const raw = invoke({...project(snapshot,id,0n),events},['history']);
+  if (raw === 'invalid') return null;
+  const [free,reserved,funded,delivered,settled,minimumLimit] = JSON.parse(raw).map(BigInt);
+  return {free,reserved,funded,delivered,settled,minimumLimit};
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Clearinghouse } from '../../src/clearinghouse.js';
 import { MemorySnapshotStore } from '../../src/store.js';
-import { available,project,batchRoom,simulate } from './adapter.mjs';
+import { available,project,batchRoom,simulate,lifecycle } from './adapter.mjs';
 const store = new MemorySnapshotStore();
 const market = await Clearinghouse.open({store});
 const seller = {actorId:'provider'}, buyer = {actorId:'client'};
@@ -44,4 +44,12 @@ assert.deepEqual(simulate(snap,id,4n*p,[[v,3n],[v,3n],[v+1n,3n],[v+1n,1n]]),
   {replies:['booked','retry','refused','booked'],room:0n});
 assert.deepEqual(simulate(snap,id,4n*p,[[v,5n],[v,4n],[v,0n]]),
   {replies:['refused','booked','retry'],room:0n});
+assert.equal((await store.load()).revision,snap.revision);
+
+const history = [['reserve',5n],['fund',3n],['cancel',1n],['deliver',2n],
+  ['fund',1n],['settle',2n],['deliver',2n],['settle',2n]];
+assert.deepEqual(lifecycle(snap,id,history),{
+  free:1n,reserved:0n,funded:0n,delivered:0n,settled:7n,minimumLimit:4n*p});
+assert.equal(lifecycle(snap,id,[['settle',1n]]),null);
+assert.equal(lifecycle(snap,id,[['reserve',2n],['fund',2n],['cancel',1n]]),null);
 assert.equal((await store.load()).revision,snap.revision);

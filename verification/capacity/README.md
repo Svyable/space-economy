@@ -39,3 +39,18 @@ and Exposure.single_writer rules out two successes with one observed revision.
 The model assumes unbounded revisions, one offer, constant price and ceiling,
 and no concurrent cancellations, settlements or unrelated writes. The simulator
 does not implement atomic writes, enforce eventual retry or verify the store.
+
+## Lifecycle exposure
+
+lifecycle(snapshot,id,events) simulates a sequence of [kind,quantity] transfers,
+where kind is reserve, cancel, fund, deliver or settle and quantity is an unsigned
+BigInt. The returned minimumLimit is the smallest face-value ceiling covering
+the initial state and every intermediate state. null signals an impossible
+transfer even with unlimited funding. Cancellation applies to reserved units.
+Delivery keeps exposure pending and approval releases exposure permanently.
+Settled units continue to consume physical capacity.
+
+Exposure.trace_balance proves conservation for arbitrary interleavings of
+these aggregate transfers in the supplied order. Exposure.sharp_limit gives
+the exact threshold. The model treats units as fungible. It does not check
+order identities, permissions, actual transfers of money or storage atomicity.

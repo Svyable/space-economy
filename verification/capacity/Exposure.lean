@@ -201,3 +201,106 @@ theorem single_writer {v q xs rs last} (h : Linearizes v q xs rs last) (seen : N
     · simpa [List.filter,eq] using ih
 
 end Exposure
+
+namespace Exposure
+
+/-- Fungible units at one fixed price, split into disjoint lifecycle stages. -/
+structure Stock where
+  free : Nat
+  reserved : Nat
+  funded : Nat
+  delivered : Nat
+  settled : Nat
+  deriving DecidableEq, Repr
+
+inductive Event where
+  | reserve (q : Nat)
+  | cancel (q : Nat)
+  | fund (q : Nat)
+  | deliver (q : Nat)
+  | settle (q : Nat)
+
+def Stock.units (s : Stock) := s.free + s.reserved + s.funded + s.delivered + s.settled
+def Stock.pending (s : Stock) := s.funded + s.delivered
+def Event.newFunds : Event → Nat
+  | .fund q => q
+  | _ => 0
+def Event.approved : Event → Nat
+  | .settle q => q
+  | _ => 0
+
+def move (s : Stock) : Event → Option Stock
+  | .reserve q => if q ≤ s.free then
+      some {s with free := s.free-q, reserved := s.reserved+q} else none
+  | .cancel q => if q ≤ s.reserved then
+      some {s with reserved := s.reserved-q, free := s.free+q} else none
+  | .fund q => if q ≤ s.reserved then
+      some {s with reserved := s.reserved-q, funded := s.funded+q} else none
+  | .deliver q => if q ≤ s.funded then
+      some {s with funded := s.funded-q, delivered := s.delivered+q} else none
+  | .settle q => if q ≤ s.delivered then
+      some {s with delivered := s.delivered-q, settled := s.settled+q} else none
+
+theorem move_balance {s e t} (h : move s e = some t) :
+    t.units = s.units ∧ t.pending + e.approved = s.pending + e.newFunds ∧
+      t.settled = s.settled + e.approved := by
+  cases e <;> simp only [move] at h <;> split at h <;> try contradiction
+  all_goals
+    obtain rfl := Option.some.inj h
+    simp [Stock.units, Stock.pending, Event.approved, Event.newFunds]
+    omega
+
+/-- Compute the final stock and the largest exposure, including the initial state. -/
+def peak (p : Nat) (s : Stock) : List Event → Option (Stock × Nat)
+  | [] => some (s, s.pending*p)
+  | e :: es => do
+    let t ← move s e
+    let (u,m) ← peak p t es
+    return (u,max (s.pending*p) m)
+
+/-- The initial state and each successive state must meet the ceiling. -/
+def Safe (p L : Nat) (s : Stock) : List Event → Prop
+  | [] => s.pending*p ≤ L
+  | e :: es => s.pending*p ≤ L ∧ ∃ t, move s e = some t ∧ Safe p L t es
+
+theorem threshold (p L : Nat) (s : Stock) (es : List Event) :
+    Safe p L s es ↔ ∃ u m, peak p s es = some (u,m) ∧ m ≤ L := by
+  induction es generalizing s with
+  | nil => simp [Safe,peak]
+  | cons e es ih =>
+    cases h : move s e with
+    | none => simp [Safe,peak,h]
+    | some t =>
+      cases ht : peak p t es with
+      | none => simp [Safe,peak,h,ih,ht]
+      | some pair =>
+        obtain ⟨u,m⟩ := pair
+        simp [Safe,peak,h,ih,ht]
+
+theorem sharp_limit {p s es u m} (h : peak p s es = some (u,m)) (L : Nat) :
+    Safe p L s es ↔ m ≤ L := by
+  rw [threshold]
+  simp [h]
+
+theorem trace_balance {p s es u m} (h : peak p s es = some (u,m)) :
+    u.units = s.units ∧ u.pending + (es.map Event.approved).sum =
+      s.pending + (es.map Event.newFunds).sum ∧
+      u.settled = s.settled + (es.map Event.approved).sum := by
+  induction es generalizing s m with
+  | nil => simp [peak] at h; simp [h.1]
+  | cons e es ih =>
+    cases he : move s e with
+    | none => simp [peak,he] at h
+    | some t =>
+      cases ht : peak p t es with
+      | none => simp [peak,he,ht] at h
+      | some pair =>
+        obtain ⟨v,k⟩ := pair
+        simp [peak,he,ht] at h
+        obtain ⟨rfl,_⟩ := h
+        have := move_balance he
+        have := ih ht
+        simp only [List.map_cons,List.sum_cons]
+        omega
+
+end Exposure

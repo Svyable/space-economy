@@ -1,6 +1,34 @@
 import Exposure
 import Lean.Data.Json
 open Lean
+structure History where
+  free : Nat
+  reserved : Nat
+  funded : Nat
+  delivered : Nat
+  settled : Nat
+  price : Nat
+  events : List (String × Nat)
+  deriving FromJson
+
+def auditHistory (data : String) : IO UInt32 := do
+  let .ok (q : History) := Json.parse data >>= fromJson? | return 2
+  if q.price == 0 then return 2
+  let mut events : List Exposure.Event := []
+  for (kind,x) in q.events do
+    let e : Exposure.Event ← match kind with
+      | "reserve" => pure (.reserve x)
+      | "cancel" => pure (.cancel x)
+      | "fund" => pure (.fund x)
+      | "deliver" => pure (.deliver x)
+      | "settle" => pure (.settle x)
+      | _ => return 2
+    events := e :: events
+  let s : Exposure.Stock := ⟨q.free,q.reserved,q.funded,q.delivered,q.settled⟩
+  let some (t,m) := Exposure.peak q.price s events.reverse | IO.println "invalid"; return 0
+  IO.println (toJson ([t.free,t.reserved,t.funded,t.delivered,t.settled,m].map toString)).compress
+  return 0
+
 structure Input where
   free : Nat
   funded : Nat
@@ -12,8 +40,10 @@ structure Input where
   revision? : Option Nat
   deriving FromJson
 
-def main : IO UInt32 := do
+def main (args : List String) : IO UInt32 := do
   let data ← (← IO.getStdin).getLine
+  if args == ["history"] then return ← auditHistory data
+  if !args.isEmpty then return 2
   let .ok (q : Input) := Json.parse data >>= fromJson? | return 2
   if let some xs := q.attempts? then
     if q.quantities?.isSome then return 2
