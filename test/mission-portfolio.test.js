@@ -20,10 +20,12 @@ async function reservedOrderCount(market) {
   return (await market.getLedger()).filter((entry) => entry.type === 'spaceeconomy.order.reserved.v1').length;
 }
 
+const fixtureClock = () => new Date('2026-09-01T00:00:00Z');
+
 async function fixture({ coordinatorStore = new MemorySnapshotStore(), coordinatorIdPrefix = 'portfolio' } = {}) {
   let id = 0;
   const market = await Clearinghouse.open({
-    clock: () => new Date('2026-09-01T00:00:00Z'),
+    clock: fixtureClock,
     idGenerator: () => `id-${++id}`,
   });
   const assetA = await market.registerAsset({ name: 'Launch', type: 'launch', capabilities: ['launch'] }, ctx('seller-a'));
@@ -54,7 +56,7 @@ async function fixture({ coordinatorStore = new MemorySnapshotStore(), coordinat
     capacityRightAcquirer: acquirer,
     store: coordinatorStore,
     idGenerator: () => `${coordinatorIdPrefix}-${++portfolioId}`,
-    clock: () => new Date('2026-09-01T00:00:00Z'),
+    clock: fixtureClock,
   });
   return { market, coordinator, coordinatorStore, offerA, offerB, sellersByOffer, acquirer };
 }
@@ -149,7 +151,7 @@ test('trusted acquisition capability, not buyer input, supplies seller authoriza
       throw Object.assign(new Error('seller authorization absent'), { code: 'FORBIDDEN' });
     },
   };
-  const coordinator = await MissionPortfolioCoordinator.open({ market, capacityRightAcquirer: rejectingAcquirer });
+  const coordinator = await MissionPortfolioCoordinator.open({ clock: fixtureClock, market, capacityRightAcquirer: rejectingAcquirer });
   const created = await coordinator.createPortfolio({ legs: legs(offerA, offerB) }, ctx('buyer'));
 
   await assert.rejects(
@@ -189,7 +191,7 @@ test('restart after kernel acquisition but before coordinator checkpoint replays
     market,
     capacityRightAcquirer: acquirer,
     store: durableStore,
-    clock: () => new Date('2026-09-01T00:00:00Z'),
+    clock: fixtureClock,
   });
   const secured = await reopened.acquirePortfolio(created.id, ctx('buyer'));
   assert.equal(secured.status, 'secured');
@@ -199,8 +201,8 @@ test('restart after kernel acquisition but before coordinator checkpoint replays
 
 test('competing portfolios cannot both acquire the final physical units', async () => {
   const { market, offerA, offerB, acquirer } = await fixture();
-  const left = await MissionPortfolioCoordinator.open({ market, capacityRightAcquirer: acquirer, store: new MemorySnapshotStore(), idGenerator: () => 'left' });
-  const right = await MissionPortfolioCoordinator.open({ market, capacityRightAcquirer: acquirer, store: new MemorySnapshotStore(), idGenerator: () => 'right' });
+  const left = await MissionPortfolioCoordinator.open({ clock: fixtureClock, market, capacityRightAcquirer: acquirer, store: new MemorySnapshotStore(), idGenerator: () => 'left' });
+  const right = await MissionPortfolioCoordinator.open({ clock: fixtureClock, market, capacityRightAcquirer: acquirer, store: new MemorySnapshotStore(), idGenerator: () => 'right' });
   const scarceLegs = (secondQuantity) => [
     { legId: 'scarce', offerId: offerA.id, quantity: 10, exerciseUnitPrice: offerA.unitPrice, expiresAt: '2026-09-01T01:00:00Z', stage: 1 },
     { legId: 'relay', offerId: offerB.id, quantity: secondQuantity, exerciseUnitPrice: offerB.unitPrice, expiresAt: '2026-09-01T01:00:00Z', stage: 2 },
@@ -232,7 +234,7 @@ test('partial stage execution becomes attention-required instead of pretending r
       return market.exerciseCapacityRight(id, context);
     },
   };
-  const resumed = await MissionPortfolioCoordinator.open({ market: marketFacade, capacityRightAcquirer: acquirer, store: coordinatorStore });
+  const resumed = await MissionPortfolioCoordinator.open({ clock: fixtureClock, market: marketFacade, capacityRightAcquirer: acquirer, store: coordinatorStore });
 
   const result = await resumed.exerciseStage(created.id, 1, ctx('buyer'));
   assert.equal(result.status, 'attention-required');
