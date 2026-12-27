@@ -7,12 +7,13 @@ structure Input where
   delivered : Nat
   price : Nat
   limit : Nat
+  quantities : List Nat := []
   deriving FromJson
 
 def main : IO UInt32 := do
   let data ← (← IO.getStdin).getLine
   let .ok (q : Input) := Json.parse data >>= fromJson? | return 2
-  match Exposure.offer q.free q.funded q.delivered q.price q.limit with
+  match Exposure.admit q.price q.limit q.quantities q.free q.funded q.delivered with
   | none => IO.println "infeasible"
   | some n => IO.println n
   return 0

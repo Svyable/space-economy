@@ -14,3 +14,12 @@ Pending exposure counts funded and delivered but unapproved orders. The limit is
 policy assumption. This example does not claim that the service holds escrow or transfers cash.
 Amounts never pass through floating point. The Lean theorem certifies the projected counts.
 Reading a trusted snapshot, parsing and the JS projection remain outside that theorem.
+
+## Batch admission
+
+Exposure.batch proves that a serialized list of immediately funded requests succeeds
+exactly when total demand fits the initial quote. The remaining quote then drops by
+that total, in any order. batchRoom simulates this on one snapshot. A failed batch
+returns null. No partial changes are written. The theorem assumes no intervening
+settlements or other writers. Independent readers can both pass a stale quote, so
+a real commit needs atomic revalidation. This helper does not provide locking.

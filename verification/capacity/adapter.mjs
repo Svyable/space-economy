@@ -46,7 +46,14 @@ export function project(snapshot, id, limit) {
 }
 
 export function available(snapshot,id,limit) {
-  const fields = project(snapshot,id,limit);
+  return batchRoom(snapshot,id,limit,[]);
+}
+
+// A quote for one snapshot. Revalidate atomically before committing.
+export function batchRoom(snapshot,id,limit,quantities) {
+  if (!Array.isArray(quantities) || quantities.some(x => typeof x !== 'bigint' || x < 0n))
+    throw new TypeError('expected unsigned bigint array');
+  const fields = {...project(snapshot,id,limit), quantities};
   const input = JSON.stringify(fields, (_,x) => typeof x === 'bigint' ? JSON.rawJSON(x.toString()) : x);
   const p = spawnSync('lean',['--run','Main.lean'],{
     cwd:fileURLToPath(new URL('.',import.meta.url)), input:input+'\n',encoding:'utf8'});

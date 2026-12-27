@@ -37,3 +37,48 @@ theorem delivery (free funded delivered price limit d : Nat) (hd : d ≤ funded)
   unfold offer
   rw [show funded - d + (delivered + d) = funded + delivered by omega]
 end Exposure
+
+namespace Exposure
+open MathEconLib.Examples.Choice.SettlementCapacity
+
+/-- Serialized admission of immediate funded requests. Any rejection fails the batch. -/
+def admit (p L : Nat) : List Nat → Nat → Nat → Nat → Option Nat
+  | [], f, h, d => offer f h d p L
+  | x :: xs, f, h, d =>
+    match offer f h d p L with
+    | none => none
+    | some q => if x ≤ q then admit p L xs (f - x) (h + x) d else none
+
+/-- Exact conservation of both constraints when rechecking at commit time. -/
+theorem residual {f h d p L q x : Nat} (ok : offer f h d p L = some q) (hx : x ≤ q) :
+    offer (f - x) (h + x) d p L = some (q - x) := by
+  unfold offer at *
+  split at ok
+  next hc =>
+    have hd := (Nat.le_div_iff_mul_le hc.1).mpr hc.2
+    have eq := Option.some.inj ok
+    unfold booking room at eq
+    rw [ite_eq_left ⟨hc.1, (Nat.le_div_iff_mul_le hc.1).mp (by omega)⟩]
+    unfold booking room
+    congr 1
+    omega
+  next => contradiction
+
+/-- Order independence holds for any two batches with the same total demand. -/
+theorem batch {f h d p L q : Nat} (ok : offer f h d p L = some q) (xs : List Nat) :
+    admit p L xs f h d = if xs.sum ≤ q then some (q - xs.sum) else none := by
+  induction xs generalizing f h q with
+  | nil => simp [admit, ok]
+  | cons x xs ih =>
+    rw [admit, ok, List.sum_cons]
+    simp only
+    split
+    next hx =>
+      rw [ih (residual ok hx)]
+      split <;> split <;> first | rfl | omega | congr 1; omega
+    next hx => rw [ite_eq_right (by omega)]
+
+/-- Two requests can pass the same stale check but fail together. -/
+example : admit 2 6 [2] 5 0 0 = some 1 ∧ admit 2 6 [2,2] 5 0 0 = none := by decide
+
+end Exposure
