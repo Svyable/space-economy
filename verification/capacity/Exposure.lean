@@ -304,3 +304,89 @@ theorem trace_balance {p s es u m} (h : peak p s es = some (u,m)) :
         omega
 
 end Exposure
+
+namespace Exposure.Netting
+
+/-- One bilateral agreement. Each asset and decimal scale is a distinct unit. -/
+abbrev UnitKey := String × Nat
+abbrev Amounts := Nat × Nat
+abbrev Book := UnitKey → Amounts
+abbrev Leg := UnitKey × Amounts
+
+def plus (a b : Amounts) : Amounts := (a.1 + b.1, a.2 + b.2)
+
+def gross : List Leg → Book
+  | [], _ => (0,0)
+  | (k,a)::ls, i => if k = i then plus a (gross ls i) else gross ls i
+
+def net (a : Amounts) : Amounts := (a.1 - a.2, a.2 - a.1)
+
+/-- Equal signed obligations, stated without truncated subtraction. -/
+def equivalent (a b : Amounts) := a.1 + b.2 = a.2 + b.1
+
+theorem preserves (a : Amounts) : equivalent a (net a) := by
+  simp only [equivalent,net]
+  omega
+
+/-- Every implementation pays exactly the net amounts plus a common round trip. -/
+theorem decompose (a b : Amounts) :
+    equivalent a b ↔ ∃ k : Nat, b = plus (net a) (k,k) := by
+  simp only [equivalent,plus,net,Prod.ext_iff]
+  constructor
+  · intro h
+    exact ⟨min b.1 b.2,by omega⟩
+  · rintro ⟨k,h⟩
+    omega
+
+/-- Savings in total transfer volume for this unit. -/
+theorem savings (a : Amounts) :
+    (net a).1 + (net a).2 + 2 * min a.1 a.2 = a.1 + a.2 := by
+  simp only [net]
+  omega
+
+def covered (balances transfers : Book) :=
+  ∀ i, (transfers i).1 ≤ (balances i).1 ∧ (transfers i).2 ≤ (balances i).2
+
+/-- Both counterparties pre-fund outgoing amounts. No cross-asset borrowing. -/
+theorem collateral_iff (ls : List Leg) (balances : Book) :
+    (∃ t : Book, (∀ i, equivalent (gross ls i) (t i)) ∧ covered balances t) ↔
+      covered balances (fun i => net (gross ls i)) := by
+  constructor
+  · rintro ⟨t,same,ok⟩ i
+    obtain ⟨k,eq⟩ := (decompose _ _).mp (same i)
+    have bound := ok i
+    rw [eq] at bound
+    simp only [plus] at bound
+    dsimp only
+    omega
+  · exact fun h => ⟨_,fun i => preserves _,h⟩
+
+def after (balance transfer : Amounts) : Amounts :=
+  (balance.1 - transfer.1 + transfer.2, balance.2 - transfer.2 + transfer.1)
+
+theorem conserved (ls : List Leg) (b : Book)
+    (h : covered b (fun i => net (gross ls i))) (i : UnitKey) :
+    let final := after (b i) (net (gross ls i))
+    final.1 + final.2 = (b i).1 + (b i).2 := by
+  have := h i
+  dsimp only at this
+  simp only [after]
+  omega
+
+theorem gross_append (xs ys : List Leg) (i : UnitKey) :
+    gross (xs ++ ys) i = plus (gross xs i) (gross ys i) := by
+  induction xs with
+  | nil => simp [gross,plus]
+  | cons x xs ih =>
+    obtain ⟨k,a⟩ := x
+    simp only [List.cons_append,gross,ih]
+    split <;> simp [plus,Nat.add_assoc]
+
+/-- Netting batches separately and netting the residuals gives the same final book. -/
+theorem combine (xs ys : List Leg) (i : UnitKey) :
+    net (gross (xs ++ ys) i) = net (plus (net (gross xs i)) (net (gross ys i))) := by
+  rw [gross_append]
+  simp only [net,plus,Prod.mk.injEq]
+  omega
+
+end Exposure.Netting

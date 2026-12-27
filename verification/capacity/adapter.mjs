@@ -94,3 +94,19 @@ export function lifecycle(snapshot,id,events) {
   const [free,reserved,funded,delivered,settled,minimumLimit] = JSON.parse(raw).map(BigInt);
   return {free,reserved,funded,delivered,settled,minimumLimit};
 }
+
+// One bilateral netting set, supplied by the caller. No asset conversions.
+export function netBook(legs) {
+  assert.ok(Array.isArray(legs));
+  const input = legs.map(({from,total}) => {
+    assert.ok(from==='A' || from==='B');
+    const {settlementAsset:asset,scale,amount}=total;
+    assert.ok(typeof asset==='string' && asset.length>0);
+    assert.ok(Number.isSafeInteger(scale) && scale>=0);
+    assert.ok(typeof amount==='string' && /^[0-9]+$/.test(amount));
+    const x=BigInt(amount);
+    return [[asset,scale],from==='A' ? [x,0n] : [0n,x]];
+  });
+  return JSON.parse(invoke(input,['net'])).map(([[asset,scale],[a,b,k]]) =>
+    ({asset,scale,fromA:BigInt(a),fromB:BigInt(b),offsetEach:BigInt(k)}));
+}

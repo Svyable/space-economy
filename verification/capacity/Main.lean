@@ -1,6 +1,18 @@
 import Exposure
 import Lean.Data.Json
 open Lean
+open Exposure.Netting
+
+def netBook (data : String) : IO UInt32 := do
+  let .ok (ls : List Leg) := Json.parse data >>= fromJson? | return 2
+  let keys := (ls.map Prod.fst).eraseDups
+  let totals := keys.map fun i =>
+    let g := gross ls i
+    let t := net g
+    (i,[toString t.1,toString t.2,toString (min g.1 g.2)])
+  IO.println (toJson totals).compress
+  return 0
+
 structure History where
   free : Nat
   reserved : Nat
@@ -42,6 +54,7 @@ structure Input where
 
 def main (args : List String) : IO UInt32 := do
   let data ← (← IO.getStdin).getLine
+  if args == ["net"] then return ← netBook data
   if args == ["history"] then return ← auditHistory data
   if !args.isEmpty then return 2
   let .ok (q : Input) := Json.parse data >>= fromJson? | return 2

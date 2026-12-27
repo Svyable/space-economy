@@ -54,3 +54,18 @@ Exposure.trace_balance proves conservation for arbitrary interleavings of
 these aggregate transfers in the supplied order. Exposure.sharp_limit gives
 the exact threshold. The model treats units as fungible. It does not check
 order identities, permissions, actual transfers of money or storage atomicity.
+
+## Bilateral netting
+
+netBook accepts a list of {from,total} objects for a single pair of parties.
+from is A or B and total uses the direct-order settlementAsset, scale and
+unsigned decimal amount string. Grouping is by exact asset and scale. The
+returned BigInts fromA and fromB are minimum pre-funded outgoing balances.
+offsetEach is the common quantity removed in both directions. No exchange
+rate, cross-asset credit or incoming funds are available for pre-funding.
+
+Exposure.Netting.decompose characterizes every equivalent settlement as the
+net obligation plus a common round trip. collateral_iff gives feasibility for
+all asset units simultaneously. combine permits re-netting partial batches
+before any transfer executes. This is a read-only model. The caller determines
+which obligations are outstanding and eligible for bilateral offset.

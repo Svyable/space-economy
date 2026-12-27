@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Clearinghouse } from '../../src/clearinghouse.js';
 import { MemorySnapshotStore } from '../../src/store.js';
-import { available,project,batchRoom,simulate,lifecycle } from './adapter.mjs';
+import { available,project,batchRoom,simulate,lifecycle,netBook } from './adapter.mjs';
 const store = new MemorySnapshotStore();
 const market = await Clearinghouse.open({store});
 const seller = {actorId:'provider'}, buyer = {actorId:'client'};
@@ -53,3 +53,14 @@ assert.deepEqual(lifecycle(snap,id,history),{
 assert.equal(lifecycle(snap,id,[['settle',1n]]),null);
 assert.equal(lifecycle(snap,id,[['reserve',2n],['fund',2n],['cancel',1n]]),null);
 assert.equal((await store.load()).revision,snap.revision);
+
+const leg = (from,amount,asset='iso4217:USD',scale=2) =>
+  ({from,total:{settlementAsset:asset,scale,amount:String(amount)}});
+assert.deepEqual(netBook([leg('A',3n*p),leg('B',p),leg('B',7n,'iso4217:EUR'),
+  leg('B',5n,'iso4217:USD',3)]),[
+  {asset:'iso4217:USD',scale:2,fromA:2n*p,fromB:0n,offsetEach:p},
+  {asset:'iso4217:EUR',scale:2,fromA:0n,fromB:7n,offsetEach:0n},
+  {asset:'iso4217:USD',scale:3,fromA:0n,fromB:5n,offsetEach:0n}]);
+assert.deepEqual(netBook([leg('A',9n),leg('B',9n)]),
+  [{asset:'iso4217:USD',scale:2,fromA:0n,fromB:0n,offsetEach:9n}]);
+assert.throws(()=>netBook([leg('C',3n)]));
