@@ -1,0 +1,54 @@
+name: Verify capacity certificates
+on:
+  push:
+    branches: ['lean/capacity-certificates']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm test && npm run demo
+      - uses: actions/checkout@v4
+        with:
+          repository: Svyable/matheconlib
+          ref: fcffe2cdd574110ac3f07bf5285bd9cebd9759a5
+          path: .ci-mel
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: .ci-mel
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+      - name: Compile the pinned economic interface
+        working-directory: .ci-mel
+        run: |
+          lake exe cache get Mathlib.Data.Finset.Card Mathlib.Data.Fintype.EquivFin Mathlib.Order.Antisymmetrization Mathlib.Order.Filter.Extr Mathlib.Order.Preorder.Finite
+          lake build MathEconLib.Choice.Maximizers
+      - name: Check adapters and replay proofs
+        working-directory: .ci-mel
+        run: |
+          set -euo pipefail
+          export dest="$GITHUB_WORKSPACE/verification/capacity"
+          cp MathEconLibExamples/Choice/SettlementCapacity.lean "$dest/"
+          lake env bash -c '
+            set -euo pipefail
+            ulimit -s 65536
+            export LEAN_PATH="$dest:$LEAN_PATH"
+            lean -DwarningAsError=true -R "$dest" -o "$dest/SettlementCapacity.olean" "$dest/SettlementCapacity.lean"
+            lean -DwarningAsError=true -R "$dest" -o "$dest/Exposure.olean" "$dest/Exposure.lean"
+            leanchecker --verbose SettlementCapacity
+            leanchecker --verbose Exposure
+            cd "$dest"
+            node test.mjs
+          '
