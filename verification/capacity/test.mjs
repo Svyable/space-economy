@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Clearinghouse } from '../../src/clearinghouse.js';
 import { MemorySnapshotStore } from '../../src/store.js';
-import { available,project,batchRoom,simulate,lifecycle,netBook,liquidity } from './adapter.mjs';
+import { available,project,batchRoom,simulate,lifecycle,netBook,liquidity,minimumFunding } from './adapter.mjs';
 const store = new MemorySnapshotStore();
 const market = await Clearinghouse.open({store});
 const seller = {actorId:'provider'}, buyer = {actorId:'client'};
@@ -71,3 +71,9 @@ assert.deepEqual(needs.get('A'),{simultaneous:0n,serial:p-1n});
 assert.deepEqual(needs.get('C'),{simultaneous:0n,serial:0n});
 assert.equal(liquidity([cycle[0],cycle[2],cycle[1]]).get('C').serial,p);
 assert.throws(()=>liquidity([cycle[0],{...leg('B',1n,'EUR'),to:'C'}]));
+const shuffled=[cycle[0],cycle[2],cycle[1]];
+const result=minimumFunding(shuffled);
+assert.equal(result.amount,p);
+assert.equal(result.order.length,3);
+assert.equal(minimumFunding(shuffled,new Map([['B',p]])).amount,0n);
+assert.deepEqual(minimumFunding([]),{amount:0n,order:[]});

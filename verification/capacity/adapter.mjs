@@ -112,7 +112,7 @@ export function netBook(legs) {
 }
 
 // One homogeneous unit and settlement batch. Unlisted balances are zero.
-export function liquidity(legs,balances=new Map()) {
+function paymentBatch(legs,balances) {
   const party=x=>typeof x==='string' && x.length>0;
   assert.ok(Array.isArray(legs) && balances instanceof Map);
   const payments=legs.map(({from,to,total})=>{
@@ -125,6 +125,16 @@ export function liquidity(legs,balances=new Map()) {
     return [from,[to,BigInt(total.amount)]];
   });
   for (const [i,v] of balances) assert.ok(party(i) && typeof v==='bigint' && v>=0n);
-  const rows=JSON.parse(invoke({payments,balances:[...balances]},['liquidity']));
+  return {payments,balances:[...balances]};
+}
+
+export function liquidity(legs,balances=new Map()) {
+  const rows=JSON.parse(invoke(paymentBatch(legs,balances),["liquidity"]));
   return new Map(rows.map(([i,[a,b]])=>[i,{simultaneous:BigInt(a),serial:BigInt(b)}]));
+}
+
+export function minimumFunding(legs,balances=new Map()) {
+  assert.ok(legs.length<=7);
+  const [amount,order]=JSON.parse(invoke(paymentBatch(legs,balances),['schedule']));
+  return {amount:BigInt(amount),order:order.map(([from,[to,v]])=>({from,to,amount:BigInt(v)}))};
 }

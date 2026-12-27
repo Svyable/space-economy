@@ -81,3 +81,10 @@ Each bound is necessary and sufficient per party, so funding all minima at
 once suffices. A cycle of equal payments in path order needs the first
 payment at its origin when balances are zero. Simultaneous clearing needs
 nothing for that cycle. Other orderings may need more. No funds are moved.
+
+minimumFunding(legs,balances) also optimizes the serial order. The result is
+the least total external cash and an attaining list of directed transfers.
+The CLI includes each active party exactly once. Run liquidity in that order
+to allocate the cash per party. The proof covers all finite batches and keeps
+repeated transfers. Enumeration is factorial, so the adapter accepts at most
+seven payments. It assumes the order can be chosen freely without deadlines.

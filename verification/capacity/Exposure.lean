@@ -467,3 +467,115 @@ theorem cancel_cycle (i start : String) (q : Nat) (via : List String) (xs : List
   rw [add, (cycle_gap q i start via).1, Int.zero_add]
 
 end Exposure.Clearing
+
+namespace Exposure.Clearing
+
+def insertions (x : Payment) : List Payment → List (List Payment)
+  | [] => [[x]]
+  | a::xs => (x::a::xs) :: (insertions x xs).map (a :: ·)
+
+theorem insertion_iff (x : Payment) (ys zs : List Payment) :
+    zs ∈ insertions x ys ↔ ∃ a b, ys = a ++ b ∧ zs = a ++ x::b := by
+  induction ys generalizing zs with
+  | nil => simp [insertions]
+  | cons y ys ih =>
+    rw [insertions,List.mem_cons,List.mem_map]
+    constructor
+    · rintro (rfl | ⟨t,mem,rfl⟩)
+      · exact ⟨[],_,rfl,rfl⟩
+      · obtain ⟨a,b,rfl,rfl⟩ := (ih t).mp mem
+        exact ⟨y::a,b,rfl,rfl⟩
+    · rintro ⟨a,b,e,rfl⟩
+      cases a with
+      | nil => simp at e; exact .inl (by simp [e])
+      | cons z a =>
+        obtain ⟨rfl,rfl⟩ := List.cons.inj e
+        exact .inr ⟨_,(ih _).mpr ⟨a,b,rfl,rfl⟩,rfl⟩
+
+def schedules : List Payment → List (List Payment)
+  | [] => [[]]
+  | x::xs => (schedules xs).flatMap (insertions x)
+
+theorem schedules_iff (xs ys : List Payment) : ys ∈ schedules xs ↔ ys.Perm xs := by
+  induction xs generalizing ys with
+  | nil => simp [schedules]
+  | cons x xs ih =>
+    rw [schedules,List.mem_flatMap]
+    constructor
+    · rintro ⟨t,mem,ins⟩
+      obtain ⟨a,b,rfl,rfl⟩ := (insertion_iff _ _ _).mp ins
+      exact List.perm_middle.trans ((ih _).mp mem |>.cons x)
+    · intro h
+      obtain ⟨a,b,rfl⟩ := List.append_of_mem (h.mem_iff.mpr List.mem_cons_self)
+      exact ⟨a++b,(ih _).mpr (List.perm_middle.symm.trans h).cons_inv,
+        (insertion_iff _ _ _).mpr ⟨a,b,rfl,rfl⟩⟩
+
+def total (ids : List String) (cash : String → Nat) (xs : List Payment) :=
+  (ids.map fun i => serial i xs - cash i).sum
+
+def chooseOrder (cost : List Payment → Nat) (best : List Payment) :
+    List (List Payment) → List Payment
+  | [] => best
+  | y::ys => chooseOrder cost (if cost y < cost best then y else best) ys
+
+theorem choose_spec (cost : List Payment → Nat) (best : List Payment)
+    (ys : List (List Payment)) :
+    chooseOrder cost best ys ∈ best::ys ∧
+      ∀ t ∈ best::ys, cost (chooseOrder cost best ys) ≤ cost t := by
+  induction ys generalizing best with
+  | nil => simp [chooseOrder]
+  | cons y ys ih =>
+    let z := if cost y < cost best then y else best
+    obtain ⟨mem,le⟩ := ih z
+    rw [chooseOrder]
+    constructor
+    · rcases List.mem_cons.mp mem with eq | h
+      · change chooseOrder cost z ys ∈ _
+        rw [eq]
+        unfold z
+        split <;> simp
+      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h)
+    · intro t ht
+      have lz := le z List.mem_cons_self
+      have m : cost z ≤ cost best ∧ cost z ≤ cost y := by unfold z; split <;> omega
+      rcases List.mem_cons.mp ht with rfl | h
+      · exact Nat.le_trans lz m.1
+      rcases List.mem_cons.mp h with rfl | h
+      · exact Nat.le_trans lz m.2
+      · exact le t (List.mem_cons_of_mem _ h)
+
+def bestOrder (ids : List String) (cash : String → Nat) (xs : List Payment) :=
+  chooseOrder (total ids cash) xs (schedules xs)
+
+theorem minimum_order (ids : List String) (cash : String → Nat) (xs : List Payment) :
+    (bestOrder ids cash xs).Perm xs ∧
+    ∀ ys, ys.Perm xs → total ids cash (bestOrder ids cash xs) ≤ total ids cash ys := by
+  obtain ⟨h,le⟩ := choose_spec (total ids cash) xs (schedules xs)
+  constructor
+  · rcases List.mem_cons.mp h with eq | mem
+    · unfold bestOrder; rw [eq]
+    · exact (schedules_iff _ _).mp mem
+  · exact fun ys hy => le ys (List.mem_cons_of_mem _ ((schedules_iff _ _).mpr hy))
+
+theorem minimum_funding (ids : List String) (cash : String → Nat) (xs : List Payment)
+    (budget : Nat) :
+    total ids cash (bestOrder ids cash xs) ≤ budget ↔
+    ∃ ys, List.Perm ys xs ∧ ∃ extra : String → Nat, (ids.map extra).sum ≤ budget ∧
+      ∀ i ∈ ids, payable i ys (cash i + extra i) := by
+  constructor
+  · intro h
+    exact ⟨_,(minimum_order ids cash xs).1,fun i => serial i (bestOrder ids cash xs) - cash i,
+      h,fun i _ => (serial_iff _ _ _ _).mpr le_rfl⟩
+  · rintro ⟨ys,perm,extra,cap,ok⟩
+    apply Nat.le_trans ((minimum_order ids cash xs).2 ys perm)
+    apply Nat.le_trans _ cap
+    clear cap
+    unfold total
+    induction ids with
+    | nil => exact le_rfl
+    | cons i ids ih =>
+      simp only [List.map_cons,List.sum_cons]
+      exact Nat.add_le_add ((serial_iff _ _ _ _).mp (ok i List.mem_cons_self))
+        (ih (fun j hj => ok j (List.mem_cons_of_mem _ hj)))
+
+end Exposure.Clearing
