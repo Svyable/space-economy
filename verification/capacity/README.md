@@ -69,3 +69,15 @@ net obligation plus a common round trip. collateral_iff gives feasibility for
 all asset units simultaneously. combine permits re-netting partial batches
 before any transfer executes. This is a read-only model. The caller determines
 which obligations are outstanding and eligible for bilateral offset.
+
+## Multilateral liquidity
+
+liquidity(legs,balances) accepts directed {from,to,total} payments in one
+asset and scale, plus an optional Map of opening BigInt balances. For every
+active party it returns two minimum external cash amounts. Simultaneous
+clearing offsets all receipts against obligations. Serial clearing debits
+the sender before crediting the receiver and follows the given order.
+Each bound is necessary and sufficient per party, so funding all minima at
+once suffices. A cycle of equal payments in path order needs the first
+payment at its origin when balances are zero. Simultaneous clearing needs
+nothing for that cycle. Other orderings may need more. No funds are moved.

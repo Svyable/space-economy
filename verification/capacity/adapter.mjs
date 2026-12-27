@@ -110,3 +110,21 @@ export function netBook(legs) {
   return JSON.parse(invoke(input,['net'])).map(([[asset,scale],[a,b,k]]) =>
     ({asset,scale,fromA:BigInt(a),fromB:BigInt(b),offsetEach:BigInt(k)}));
 }
+
+// One homogeneous unit and settlement batch. Unlisted balances are zero.
+export function liquidity(legs,balances=new Map()) {
+  const party=x=>typeof x==='string' && x.length>0;
+  assert.ok(Array.isArray(legs) && balances instanceof Map);
+  const payments=legs.map(({from,to,total})=>{
+    assert.ok(party(from) && party(to) && from!==to);
+    assert.ok(typeof total.settlementAsset==='string' && total.settlementAsset.length);
+    assert.ok(Number.isSafeInteger(total.scale) && total.scale>=0);
+    assert.equal(total.settlementAsset,legs[0].total.settlementAsset);
+    assert.equal(total.scale,legs[0].total.scale);
+    assert.ok(typeof total.amount==='string' && /^[0-9]+$/.test(total.amount));
+    return [from,[to,BigInt(total.amount)]];
+  });
+  for (const [i,v] of balances) assert.ok(party(i) && typeof v==='bigint' && v>=0n);
+  const rows=JSON.parse(invoke({payments,balances:[...balances]},['liquidity']));
+  return new Map(rows.map(([i,[a,b]])=>[i,{simultaneous:BigInt(a),serial:BigInt(b)}]));
+}

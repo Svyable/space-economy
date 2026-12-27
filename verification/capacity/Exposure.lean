@@ -390,3 +390,80 @@ theorem combine (xs ys : List Leg) (i : UnitKey) :
   omega
 
 end Exposure.Netting
+
+namespace Exposure.Clearing
+
+/-- Payments in one settlement unit, in execution order. -/
+abbrev Payment := String × String × Nat
+
+def atParty (i j : String) (q : Nat) := if i = j then q else 0
+
+def due (i : String) : List Payment → Int
+  | [] => 0
+  | (a,b,q)::xs => (atParty i a q : Int) - atParty i b q + due i xs
+
+/-- Minimum opening cash if receipts can be reused only after each transfer. -/
+def serial (i : String) : List Payment → Nat
+  | [] => 0
+  | (a,b,q)::xs => atParty i a q + (serial i xs - atParty i b q)
+
+def payable (i : String) : List Payment → Nat → Prop
+  | [], _ => True
+  | (a,b,q)::xs, cash => atParty i a q ≤ cash ∧
+      payable i xs (cash - atParty i a q + atParty i b q)
+
+theorem serial_iff (i : String) (xs : List Payment) (cash extra : Nat) :
+    payable i xs (cash + extra) ↔ serial i xs - cash ≤ extra := by
+  induction xs generalizing cash extra with
+  | nil => simp [payable,serial]
+  | cons x xs ih =>
+    obtain ⟨a,b,q⟩ := x
+    rw [payable,serial,ih]
+    omega
+
+theorem simultaneous_iff (i : String) (xs : List Payment) (cash extra : Nat) :
+    due i xs ≤ (cash : Int) + extra ↔ (due i xs).toNat - cash ≤ extra := by omega
+
+theorem net_le_serial (i : String) (xs : List Payment) : (due i xs).toNat ≤ serial i xs := by
+  induction xs with
+  | nil => simp [due,serial]
+  | cons x xs ih =>
+    obtain ⟨a,b,q⟩ := x
+    rw [due,serial]
+    omega
+
+/-- Send q along a path through the intermediate parties, then to the endpoint. -/
+def route (q : Nat) (finish : String) : String → List String → List Payment
+  | a, [] => [(a,finish,q)]
+  | a, b::bs => (a,b,q) :: route q finish b bs
+
+theorem route_due (q : Nat) (i finish start : String) (via : List String) :
+    due i (route q finish start via) =
+      (atParty i start q : Int) - atParty i finish q := by
+  induction via generalizing start with
+  | nil => simp [route,due]
+  | cons a via ih => rw [route,due,ih]; omega
+
+/-- In path order the same cash is reused, even if a party occurs repeatedly. -/
+theorem route_serial (q : Nat) (i finish start : String) (via : List String) :
+    serial i (route q finish start via) = atParty i start q := by
+  induction via generalizing start with
+  | nil => simp [route,serial]
+  | cons a via ih => rw [route,serial,ih]; omega
+
+theorem cycle_gap (q : Nat) (i start : String) (via : List String) :
+    due i (route q start start via) = 0 ∧
+    serial i (route q start start via) = atParty i start q := by
+  simp [route_due,route_serial]
+
+theorem cancel_cycle (i start : String) (q : Nat) (via : List String) (xs : List Payment) :
+    due i (route q start start via ++ xs) = due i xs := by
+  have add (ys : List Payment) : due i (ys ++ xs) = due i ys + due i xs := by
+    induction ys with
+    | nil => simp [due]
+    | cons e ys ih =>
+      obtain ⟨a,b,v⟩ := e
+      rw [List.cons_append,due,due,ih]; omega
+  rw [add, (cycle_gap q i start via).1, Int.zero_add]
+
+end Exposure.Clearing

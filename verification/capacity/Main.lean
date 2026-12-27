@@ -1,6 +1,24 @@
 import Exposure
 import Lean.Data.Json
 open Lean
+structure Batch where
+  payments : List Exposure.Clearing.Payment
+  balances : List (String × Nat)
+  deriving FromJson
+
+def liquidity (data : String) : IO UInt32 := do
+  let .ok (q : Batch) := Json.parse data >>= fromJson? | return 2
+  let names := q.balances.map Prod.fst
+  if names.eraseDups.length != names.length then return 2
+  let parties := (q.payments.flatMap fun e => [e.1,e.2.1]).eraseDups
+  let rows := parties.map fun i =>
+    let cash := (q.balances.lookup i).getD 0
+    let netNeed := (Exposure.Clearing.due i q.payments).toNat - cash
+    let orderedNeed := Exposure.Clearing.serial i q.payments - cash
+    (i,[toString netNeed,toString orderedNeed])
+  IO.println (toJson rows).compress
+  return 0
+
 open Exposure.Netting
 
 def netBook (data : String) : IO UInt32 := do
@@ -54,6 +72,7 @@ structure Input where
 
 def main (args : List String) : IO UInt32 := do
   let data ← (← IO.getStdin).getLine
+  if args == ["liquidity"] then return ← liquidity data
   if args == ["net"] then return ← netBook data
   if args == ["history"] then return ← auditHistory data
   if !args.isEmpty then return 2

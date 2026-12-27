@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Clearinghouse } from '../../src/clearinghouse.js';
 import { MemorySnapshotStore } from '../../src/store.js';
-import { available,project,batchRoom,simulate,lifecycle,netBook } from './adapter.mjs';
+import { available,project,batchRoom,simulate,lifecycle,netBook,liquidity } from './adapter.mjs';
 const store = new MemorySnapshotStore();
 const market = await Clearinghouse.open({store});
 const seller = {actorId:'provider'}, buyer = {actorId:'client'};
@@ -64,3 +64,10 @@ assert.deepEqual(netBook([leg('A',3n*p),leg('B',p),leg('B',7n,'iso4217:EUR'),
 assert.deepEqual(netBook([leg('A',9n),leg('B',9n)]),
   [{asset:'iso4217:USD',scale:2,fromA:0n,fromB:0n,offsetEach:9n}]);
 assert.throws(()=>netBook([leg('C',3n)]));
+
+const cycle=[['A','B'],['B','C'],['C','A']].map(([from,to])=>({...leg(from,p),to}));
+const needs=liquidity(cycle,new Map([['A',1n]]));
+assert.deepEqual(needs.get('A'),{simultaneous:0n,serial:p-1n});
+assert.deepEqual(needs.get('C'),{simultaneous:0n,serial:0n});
+assert.equal(liquidity([cycle[0],cycle[2],cycle[1]]).get('C').serial,p);
+assert.throws(()=>liquidity([cycle[0],{...leg('B',1n,'EUR'),to:'C'}]));
