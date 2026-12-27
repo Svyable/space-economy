@@ -23,3 +23,19 @@ that total, in any order. batchRoom simulates this on one snapshot. A failed bat
 returns null. No partial changes are written. The theorem assumes no intervening
 settlements or other writers. Independent readers can both pass a stale quote, so
 a real commit needs atomic revalidation. This helper does not provide locking.
+
+## Versioned attempts
+
+simulate(snapshot,id,limit,attempts) accepts pairs of nonnegative BigInts
+[observedRevision,quantity] in the order their atomic comparisons take place.
+A stale revision returns retry. A fresh but oversized request returns refused.
+A booked request consumes both limits and increments the revision exactly once.
+This includes zero-unit writes in the abstract model. The initial offer must be
+feasible. The returned object contains replies and remaining room.
+
+Exposure.linearizable proves trace refinement to the single-quota specification
+at these atomic points. Exposure.conserve accounts for successful quantities,
+and Exposure.single_writer rules out two successes with one observed revision.
+The model assumes unbounded revisions, one offer, constant price and ceiling,
+and no concurrent cancellations, settlements or unrelated writes. The simulator
+does not implement atomic writes, enforce eventual retry or verify the store.

@@ -54,9 +54,27 @@ export function batchRoom(snapshot,id,limit,quantities) {
   if (!Array.isArray(quantities) || quantities.some(x => typeof x !== 'bigint' || x < 0n))
     throw new TypeError('expected unsigned bigint array');
   const fields = {...project(snapshot,id,limit), quantities};
+  const answer = invoke(fields);
+  return answer === 'infeasible' ? null : BigInt(answer);
+}
+
+// Simulate version checks, assuming each successful booking bumps the version once.
+export function simulate(snapshot,id,limit,attempts) {
+  const revision = snapshot.revision;
+  assert.ok(Number.isSafeInteger(revision) && revision >= 0);
+  assert.ok(Array.isArray(attempts));
+  for (const pair of attempts) {
+    assert.ok(Array.isArray(pair) && pair.length === 2);
+    for (const x of pair) assert.ok(typeof x === 'bigint' && x >= 0n);
+  }
+  const [replies,room] = JSON.parse(invoke({...project(snapshot,id,limit),revision,attempts}));
+  return {replies,room:BigInt(room)};
+}
+
+function invoke(fields) {
   const input = JSON.stringify(fields, (_,x) => typeof x === 'bigint' ? JSON.rawJSON(x.toString()) : x);
   const p = spawnSync('lean',['--run','Main.lean'],{
     cwd:fileURLToPath(new URL('.',import.meta.url)), input:input+'\n',encoding:'utf8'});
   assert.equal(p.status,0,p.stderr || p.stdout);
-  return p.stdout.trim() === 'infeasible' ? null : BigInt(p.stdout.trim());
+  return p.stdout.trim();
 }

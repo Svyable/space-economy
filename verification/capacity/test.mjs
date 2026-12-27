@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Clearinghouse } from '../../src/clearinghouse.js';
 import { MemorySnapshotStore } from '../../src/store.js';
-import { available,project,batchRoom } from './adapter.mjs';
+import { available,project,batchRoom,simulate } from './adapter.mjs';
 const store = new MemorySnapshotStore();
 const market = await Clearinghouse.open({store});
 const seller = {actorId:'provider'}, buyer = {actorId:'client'};
@@ -38,3 +38,10 @@ for (const [i,j] of [[3n,1n],[1n,3n],[3n,2n],[0n,2n]]) {
   assert.equal(batchRoom(snap,id,4n*p,[i,j]),total<=4n ? 4n-total : null);
 }
 assert.throws(()=>batchRoom(snap,id,4n*p,[-1n]));
+
+const v = BigInt(snap.revision);
+assert.deepEqual(simulate(snap,id,4n*p,[[v,3n],[v,3n],[v+1n,3n],[v+1n,1n]]),
+  {replies:['booked','retry','refused','booked'],room:0n});
+assert.deepEqual(simulate(snap,id,4n*p,[[v,5n],[v,4n],[v,0n]]),
+  {replies:['refused','booked','retry'],room:0n});
+assert.equal((await store.load()).revision,snap.revision);
